@@ -87,6 +87,30 @@ async def portal_diagnostics(request: Request):
                     status_code=200, headers={"Cache-Control": "no-store"})
 
 
+@app.api_route("/api/blob-upload", methods=["POST"])
+async def proxy_blob_upload(request: Request):
+    """Keep the browser upload handshake same-origin while forwarding the admin session to the Vercel upload function."""
+    target = os.getenv(
+        "WESLA_BLOB_UPLOAD_API_BASE",
+        "https://wesla-guardian-x-ai.vercel.app",
+    ).strip().rstrip("/") + "/api/blob-upload"
+    headers = {}
+    for name in ("accept", "content-type", "cookie", "authorization", "user-agent", "origin", "referer"):
+        value = request.headers.get(name)
+        if value:
+            headers[name] = value
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0), follow_redirects=False) as client:
+            upstream = await client.post(target, content=await request.body(), headers=headers)
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="انتهت مهلة تجهيز رفع الملف. حاول مرة أخرى.")
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="تعذر الاتصال بخدمة رفع الملفات.")
+    response_headers = {name: upstream.headers[name] for name in ("content-type",) if name in upstream.headers}
+    response_headers["Cache-Control"] = "no-store"
+    return Response(content=upstream.content, status_code=upstream.status_code, headers=response_headers)
+
+
 @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
 async def proxy_api(path: str, request: Request):
     target = upstream_base(request) + "/api/" + path
