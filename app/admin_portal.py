@@ -7,9 +7,11 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, Response
+from fastapi.staticfiles import StaticFiles
 
 app = FastAPI(title="Wesla Admin Portal")
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
+app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 DEFAULT_WESLA_API_BASE = "https://wesla-web-production.up.railway.app"
 DEFAULT_ADMIN_PORTAL_URL = "https://wesla-admin-production.up.railway.app"
