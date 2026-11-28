@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm install --no-audit --no-fund && node scripts/build-blob-client.mjs",
   "functions": {
     "main.py": {
       "maxDuration": 60
