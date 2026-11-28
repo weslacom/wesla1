@@ -3,8 +3,9 @@ import pg from 'pg';
 import crypto from 'node:crypto';
 
 const { Pool } = pg;
+const databaseUrl = (process.env.DATABASE_URL || '').replace(/^postgresql\\+psycopg:\\/\\//, 'postgresql://').replace(/^postgresql\\+psycopg2:\\/\\//, 'postgresql://');
 const pool = globalThis.__weslaUploadPool || new Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString: databaseUrl,
   max: 1,
   ssl: process.env.DATABASE_URL?.includes('supabase') ? { rejectUnauthorized: false } : undefined,
 });
