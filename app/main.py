@@ -3325,6 +3325,125 @@ def order_bundle(bundle_id:int,data:dict,request:Request,db:Session=Depends(get_
     return {'ok':True,'purchase_code':code,'order_numbers':order_numbers,'total':float(bundle['bundle_price']),'message':'تم تسجيل طلب الباقة، وسيتواصل التجار لتأكيد المنتجات'}
 
 
+
+
+# ---------------------------------------------------------------------------
+# Wesla public games & software library. Metadata is kept in the existing
+# site_settings table; binary files live in Vercel Blob, never in PostgreSQL.
+# ---------------------------------------------------------------------------
+DOWNLOAD_LIBRARY_KEY = 'download_library_items'
+
+def _download_library_read(db):
+    raw = db.execute(text("select value from site_settings where key=:key"), {'key': DOWNLOAD_LIBRARY_KEY}).scalar()
+    if not raw:
+        return []
+    try:
+        rows = json.loads(raw) if isinstance(raw, str) else raw
+        return rows if isinstance(rows, list) else []
+    except (TypeError, ValueError):
+        return []
+
+def _download_library_write(db, rows):
+    db.execute(text("""
+      insert into site_settings(key,value,updated_at)
+      values (:key,:value,now())
+      on conflict(key) do update set value=excluded.value,updated_at=now()
+    """), {'key': DOWNLOAD_LIBRARY_KEY, 'value': json.dumps(rows, ensure_ascii=False)})
+
+def _download_item_public(row):
+    return {k: row.get(k) for k in (
+        'id','title','description','category','platform','version','developer',
+        'license','cover_url','file_url','file_name','file_size','created_at',
+        'downloads'
+    )}
+
+@app.get('/api/public/downloads')
+def public_download_library(db: Session = Depends(get_db)):
+    rows = _download_library_read(db)
+    return [_download_item_public(x) for x in rows if x.get('is_published') and x.get('is_active', True)]
+
+@app.get('/api/public/downloads/{item_id}/download')
+def public_download_item(item_id: str, db: Session = Depends(get_db)):
+    rows = _download_library_read(db)
+    for row in rows:
+        if row.get('id') == item_id and row.get('is_published') and row.get('is_active', True):
+            url = row.get('file_url')
+            if not isinstance(url, str) or not url.startswith('https://'):
+                raise HTTPException(404, 'ملف التحميل غير متاح')
+            row['downloads'] = int(row.get('downloads') or 0) + 1
+            _download_library_write(db, rows)
+            db.commit()
+            return RedirectResponse(url, status_code=302)
+    raise HTTPException(404, 'العنصر غير موجود أو غير منشور')
+
+@app.get('/api/admin/downloads')
+def admin_download_library(user: User = Depends(require_role('admin')), db: Session = Depends(get_db)):
+    return _download_library_read(db)
+
+@app.post('/api/admin/downloads')
+def admin_create_download(data: dict, user: User = Depends(require_role('admin')), db: Session = Depends(get_db)):
+    title = str(data.get('title', '')).strip()
+    category = str(data.get('category', '')).strip().lower()
+    file_url = str(data.get('file_url', '')).strip()
+    file_name = str(data.get('file_name', '')).strip()
+    if len(title) < 2 or len(title) > 180:
+        raise HTTPException(400, 'اكتب اسمًا صحيحًا للعبة أو البرنامج')
+    if category not in ('game', 'software'):
+        raise HTTPException(400, 'اختر لعبة أو برنامج')
+    if not file_url.startswith('https://') or 'blob.vercel-storage.com/' not in file_url:
+        raise HTTPException(400, 'ارفع الملف إلى مخزن وصلة أولاً')
+    if not file_name or len(file_name) > 255:
+        raise HTTPException(400, 'اسم الملف غير صحيح')
+    rows = _download_library_read(db)
+    row = {
+        'id': secrets.token_hex(8), 'title': title, 'description': str(data.get('description',''))[:3000],
+        'category': category, 'platform': str(data.get('platform','all'))[:40],
+        'version': str(data.get('version',''))[:60], 'developer': str(data.get('developer',''))[:120],
+        'license': str(data.get('license','free'))[:30], 'cover_url': str(data.get('cover_url',''))[:1000],
+        'file_url': file_url, 'file_name': file_name, 'file_size': max(0, int(data.get('file_size') or 0)),
+        'is_published': bool(data.get('is_published', False)), 'is_active': True,
+        'downloads': 0, 'created_at': datetime.now(timezone.utc).isoformat(), 'created_by': user.id
+    }
+    rows.insert(0, row)
+    _download_library_write(db, rows[:1000])
+    db.commit()
+    return {'ok': True, 'item': row}
+
+@app.patch('/api/admin/downloads/{item_id}')
+def admin_update_download(item_id: str, data: dict, user: User = Depends(require_role('admin')), db: Session = Depends(get_db)):
+    rows = _download_library_read(db)
+    row = next((x for x in rows if x.get('id') == item_id), None)
+    if not row:
+        raise HTTPException(404, 'العنصر غير موجود')
+    for key in ('title','description','category','platform','version','developer','license','cover_url','is_published','is_active'):
+        if key in data:
+            value = data[key]
+            if key == 'title':
+                value = str(value).strip()
+                if not 2 <= len(value) <= 180: raise HTTPException(400, 'اسم العنصر غير صحيح')
+            if key == 'category' and value not in ('game','software'): raise HTTPException(400, 'التصنيف غير صحيح')
+            if key in ('description','platform','version','developer','license','cover_url'):
+                value = str(value)[:3000 if key == 'description' else 1000]
+            if key in ('is_published','is_active'): value = bool(value)
+            row[key] = value
+    _download_library_write(db, rows)
+    db.commit()
+    return {'ok': True, 'item': row}
+
+@app.delete('/api/admin/downloads/{item_id}')
+def admin_delete_download(item_id: str, user: User = Depends(require_role('admin')), db: Session = Depends(get_db)):
+    rows = _download_library_read(db)
+    row = next((x for x in rows if x.get('id') == item_id), None)
+    if not row:
+        raise HTTPException(404, 'العنصر غير موجود')
+    # Soft-delete the listing; the blob remains available for recovery/audit.
+    row['is_active'] = False
+    row['is_published'] = False
+    _download_library_write(db, rows)
+    db.commit()
+    return {'ok': True}
+
+
 # Friendly public routes: unknown non-API paths serve the app shell so shared links
 # and custom pages work without requiring a special /chat suffix.
 @app.get('/{full_path:path}')
