@@ -53,7 +53,7 @@ export default async function handler(req, res) {
       onBeforeGenerateToken: async (pathname, clientPayload) => {
         const payload = clientPayload ? JSON.parse(clientPayload) : {};
         const safeName = String(pathname || '').split('/').pop() || 'file';
-        if (!/^[\\p{L}\\p{N}._ ()-]{1,180}$/u.test(safeName)) {
+        if (!/^[\p{L}\p{N}._ ()-]{1,180}$/u.test(safeName)) {
           throw new Error('اسم الملف يحتوي على رموز غير مسموحة.');
         }
         if (!['game', 'software', 'cover'].includes(payload.category)) {
