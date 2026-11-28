@@ -1,0 +1,12 @@
+{
+  "name": "wesla-admin-runtime",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@vercel/blob": "^2.9.0",
+    "esbuild": "^0.25.12"
+  },
+  "scripts": {
+    "postinstall": "node scripts/build-blob-client.mjs"
+  }
+}
