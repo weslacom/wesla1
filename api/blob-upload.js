@@ -43,8 +43,10 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
   try {
-    await assertAdmin(req);
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    // Completion webhooks are authenticated by the Vercel Blob SDK signature;
+    // token generation requests must carry the live admin session cookie.
+    if (body?.type !== 'blob.upload-completed') await assertAdmin(req);
     const response = await handleUpload({
       body,
       request: req,
