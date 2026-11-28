@@ -10,6 +10,34 @@ const pool = globalThis.__weslaUploadPool || new Pool({
 });
 globalThis.__weslaUploadPool = pool;
 
+
+async function consumeUploadTicket(payload) {
+  const client = await pool.connect();
+  try {
+    await client.query('begin');
+    const stored = await client.query("select value from site_settings where key='blob_upload_tickets' for update");
+    const tickets = stored.rows[0]?.value ? JSON.parse(stored.rows[0].value) : [];
+    const index = tickets.findIndex(x =>
+      x.ticket === payload.ticket &&
+      x.category === payload.category &&
+      new Date(x.expires_at).getTime() > Date.now()
+    );
+    if (index < 0) throw new Error('انتهت صلاحية إذن الرفع. أعد المحاولة من لوحة الإدارة.');
+    const [ticket] = tickets.splice(index, 1);
+    await client.query(
+      "insert into site_settings(key,value,updated_at) values ('blob_upload_tickets',$1,now()) on conflict(key) do update set value=excluded.value,updated_at=now()",
+      [JSON.stringify(tickets)],
+    );
+    await client.query('commit');
+    return ticket.admin_id;
+  } catch (error) {
+    await client.query('rollback');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 function cookieValue(header, name) {
   const part = (header || '').split(';').map(x => x.trim()).find(x => x.startsWith(name + '='));
   return part ? decodeURIComponent(part.slice(name.length + 1)) : '';
@@ -46,8 +74,7 @@ export default async function handler(req, res) {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
     // Completion webhooks are authenticated by the Vercel Blob SDK signature;
     // token generation requests must carry the live admin session cookie.
-    if (body?.type !== 'blob.upload-completed') await assertAdmin(req);
-    const response = await handleUpload({
+        const response = await handleUpload({
       body,
       request: req,
       onBeforeGenerateToken: async (pathname, clientPayload) => {
@@ -59,11 +86,12 @@ export default async function handler(req, res) {
         if (!['game', 'software', 'cover'].includes(payload.category)) {
           throw new Error('نوع الملف غير معتمد.');
         }
+        const adminId = await consumeUploadTicket(payload);
         return {
           allowedContentTypes: allowedTypes,
           maximumSizeInBytes: 2 * 1024 * 1024 * 1024,
           addRandomSuffix: true,
-          tokenPayload: JSON.stringify({ adminUpload: true, category: payload.category }),
+          tokenPayload: JSON.stringify({ adminUpload: true, adminId, category: payload.category }),
         };
       },
       onUploadCompleted: async ({ blob, tokenPayload }) => {
