@@ -3357,6 +3357,31 @@ def _download_item_public(row):
         'downloads'
     )}
 
+
+@app.post('/api/admin/blob-upload-ticket')
+def admin_blob_upload_ticket(data: dict, user: User = Depends(require_role('admin')), db: Session = Depends(get_db)):
+    category = str(data.get('category', '')).strip()
+    if category not in ('game', 'software', 'cover'):
+        raise HTTPException(400, 'نوع الرفع غير صحيح')
+    key = 'blob_upload_tickets'
+    raw = db.execute(text('select value from site_settings where key=:key for update'), {'key': key}).scalar()
+    try:
+        tickets = json.loads(raw) if raw else []
+        if not isinstance(tickets, list): tickets = []
+    except (TypeError, ValueError):
+        tickets = []
+    now = datetime.now(timezone.utc)
+    tickets = [x for x in tickets if isinstance(x, dict) and x.get('expires_at','') > now.isoformat()]
+    ticket = secrets.token_urlsafe(32)
+    tickets.append({'ticket': ticket, 'admin_id': user.id, 'category': category,
+                    'expires_at': (now + timedelta(minutes=10)).isoformat()})
+    db.execute(text("""
+      insert into site_settings(key,value,updated_at) values (:key,:value,now())
+      on conflict(key) do update set value=excluded.value,updated_at=now()
+    """), {'key': key, 'value': json.dumps(tickets)})
+    db.commit()
+    return {'ok': True, 'ticket': ticket, 'expires_in': 600}
+
 @app.get('/api/public/downloads')
 def public_download_library(db: Session = Depends(get_db)):
     rows = _download_library_read(db)
