@@ -105,11 +105,11 @@ async function downloadsAdmin(){
     const {upload}=await import('/static/vendor/vercel-blob-client.js');
     const fields=Object.fromEntries(new FormData(form));const category=fields.category;
     const fileTicket=await api('/api/admin/blob-upload-ticket',{method:'POST',body:JSON.stringify({category})});
-    const blob=await upload(file.name,file,{access:'public',handleUploadUrl:API_BASE+'/api/blob-upload',multipart:true,contentDisposition:'attachment',clientPayload:JSON.stringify({category,ticket:fileTicket.ticket}),onUploadProgress(p){progress.textContent='رفع الملف: '+Math.round(p.percentage)+'%'}});
+    const blob=await upload(file.name,file,{access:'public',handleUploadUrl:location.origin+'/api/blob-upload',multipart:true,contentDisposition:'attachment',clientPayload:JSON.stringify({category,ticket:fileTicket.ticket}),onUploadProgress(p){progress.textContent='رفع الملف: '+Math.round(p.percentage)+'%'}});
     let coverUrl='';
     if(cover){
      const coverTicket=await api('/api/admin/blob-upload-ticket',{method:'POST',body:JSON.stringify({category:'cover'})});
-     const c=await upload(cover.name,cover,{access:'public',handleUploadUrl:API_BASE+'/api/blob-upload',multipart:true,contentDisposition:'inline',clientPayload:JSON.stringify({category:'cover',ticket:coverTicket.ticket}),onUploadProgress(p){progress.textContent='رفع صورة الغلاف: '+Math.round(p.percentage)+'%'}});
+     const c=await upload(cover.name,cover,{access:'public',handleUploadUrl:location.origin+'/api/blob-upload',multipart:true,contentDisposition:'inline',clientPayload:JSON.stringify({category:'cover',ticket:coverTicket.ticket}),onUploadProgress(p){progress.textContent='رفع صورة الغلاف: '+Math.round(p.percentage)+'%'}});
      coverUrl=c.url;
     }
     progress.textContent='اكتمل الرفع. جارٍ حفظ بيانات المكتبة...';
